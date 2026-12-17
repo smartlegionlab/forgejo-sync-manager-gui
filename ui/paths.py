@@ -2,7 +2,7 @@
 from pathlib import Path
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
-APP_ICON_PATH = PROJECT_ROOT / "data" / "images" / "logo.png"
+APP_ICON_PATH = PROJECT_ROOT / "data" / "icons" / "icon.jpeg"
 
 
 def app_icon_path() -> str:

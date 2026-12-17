@@ -99,7 +99,7 @@ step "Installing dependencies..."
 "$VENV_DIR/bin/pip" install -r "$INSTALL_DIR/requirements.txt" >/dev/null
 info "Dependencies installed."
 
-ICON_PATH="$INSTALL_DIR/data/images/logo.png"
+ICON_PATH="$INSTALL_DIR/data/icons/icon.jpeg"
 [ -f "$ICON_PATH" ] || ICON_PATH="system-run"
 
 DESKTOP_CONTENT="[Desktop Entry]
