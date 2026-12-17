@@ -4,7 +4,6 @@ from PyQt5.QtWidgets import (
     QDialog, QFrame, QGridLayout, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 )
 
-from forgejo_sync_manager_core.core.config import ConfigManager
 from ui.theme import ModernDarkTheme
 from ui.widgets.buttons import make_button
 from ui.widgets.details_panel import format_date, format_size
