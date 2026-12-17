@@ -1,7 +1,5 @@
 # forgejo-sync-manager-gui <sup>v1.0.9</sup>
 
-Desktop GUI application for batch synchronization of Forgejo repositories to local machine.
-
 ---
 
 [![GitHub top language](https://img.shields.io/github/languages/top/smartlegionlab/forgejo-sync-manager-gui)](https://github.com/smartlegionlab/forgejo-sync-manager-gui)
@@ -12,13 +10,14 @@ Desktop GUI application for batch synchronization of Forgejo repositories to loc
 
 ---
 
-## ⚠️ Disclaimer
+Desktop GUI application for batch synchronization of Forgejo repositories to local machine.
 
-**By using this software, you agree to the full disclaimer terms.**
 
-**Summary:** Software provided "AS IS" without warranty. You assume all risks.
+---
 
-**Full legal disclaimer:** See [DISCLAIMER.md](https://github.com/smartlegionlab/forgejo-sync-manager-gui/blob/master/DISCLAIMER.md)
+## Screenshots
+
+![forgejo-sync-manager-gui](https://github.com/smartlegionlab/forgejo-sync-manager-gui/blob/master/data/images/forgejo-sync-manager.png)
 
 ---
 
@@ -351,10 +350,6 @@ Deletion is not reversible. Commits that were never pushed exist only in the loc
 3. **Sync Operations**: Uses authenticated URLs with embedded token for Git operations
 4. **Real-time UI Updates**: Repository status changes immediately after each successful operation
 
-## Screenshots
-
-![forgejo-sync-manager-gui](https://github.com/smartlegionlab/forgejo-sync-manager-gui/blob/master/data/images/logo.png)
-
 ---
 
 ## Ecosystem
@@ -417,4 +412,15 @@ This application is built on top of:
 
 Copyright (©) 2026, [Alexander Suvorov](https://github.com/smartlegionlab)
 All rights reserved.
+
+---
+
+## Disclaimer
+
+**By using this software, you agree to the full disclaimer terms.**
+
+**Summary:** Software provided "AS IS" without warranty. You assume all risks.
+
+**Full legal disclaimer:** See [DISCLAIMER.md](https://github.com/smartlegionlab/forgejo-sync-manager-gui/blob/master/DISCLAIMER.md)
+
 
