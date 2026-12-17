@@ -1,153 +1,88 @@
 # Copyright (©) 2026, Alexander Suvorov. All rights reserved.
-from PyQt5.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QScrollArea, QWidget, QFrame
-)
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QFont
+import platform
+
+from PyQt5.QtCore import PYQT_VERSION_STR, QT_VERSION_STR
 
 from forgejo_sync_manager_core.core.config import ConfigManager
+from ui.dialogs.document_dialog import (
+    DocumentDialog, bullets, heading, page, paragraph, table, title
+)
 from ui.theme import ModernDarkTheme
+from ui.version import __version__
+
+WEBSITE_URL = "https://smartlegionlab.github.io"
+REPOSITORY_URL = "https://github.com/smartlegionlab/forgejo-sync-manager-gui"
+CORE_URL = "https://github.com/smartlegionlab/forgejo-sync-manager-core"
+DISCLAIMER_URL = ("https://github.com/smartlegionlab/forgejo-sync-manager-gui/"
+                  "blob/master/DISCLAIMER.md")
+LICENSE_URL = ("https://github.com/smartlegionlab/forgejo-sync-manager-gui/"
+               "blob/master/LICENSE")
 
 
-class AboutDialog(QDialog):
+def _link(url: str, text: str) -> str:
+    return (f'<a href="{url}" style="color: {ModernDarkTheme.INFO_COLOR};'
+            f' text-decoration: none;">{text}</a>')
+
+
+def build_about_document() -> str:
+    body = [
+        title(ConfigManager.APP_FULL_NAME, f"Version {__version__}  |  BSD 3-Clause license"),
+        paragraph(
+            "Desktop GUI application for batch synchronization of Forgejo repositories "
+            "to a local machine. The repository list is read from the Forgejo API; "
+            "cloning, updating and deletion are performed with Git in the local file "
+            "system."
+        ),
+        heading("Capabilities"),
+        bullets([
+            "Batch cloning of missing repositories and pulling updates into existing "
+            "clones",
+            "Re-cloning with removal of the previous local copy",
+            "Background deletion of local copies with a progress indicator and "
+            "cancellation",
+            "Repository list with name search, filtering by type and clone state, and "
+            "multi-selection",
+            "Details panel for the selected repository with direct actions",
+            "Resizable panels with persistent layout between sessions",
+            "Persistent connection configuration and restored window geometry",
+            "Desktop entry creation on Linux",
+        ]),
+        heading("Environment"),
+        table(
+            [
+                ["Application", ConfigManager.APP_FULL_NAME],
+                ["Interface", f"PyQt5 {PYQT_VERSION_STR} (Qt {QT_VERSION_STR})"],
+                ["Python", platform.python_version()],
+                ["Platform", f"{platform.system()} {platform.release()}"],
+                ["Core library", "forgejo-sync-manager-core"],
+            ],
+            headers=["Component", "Value"],
+        ),
+        heading("Links"),
+        table(
+            [
+                ["Website", _link(WEBSITE_URL, "smartlegionlab.github.io")],
+                ["Application source", _link(REPOSITORY_URL, "forgejo-sync-manager-gui")],
+                ["Core library", _link(CORE_URL, "forgejo-sync-manager-core")],
+                ["Disclaimer", _link(DISCLAIMER_URL, "DISCLAIMER.md")],
+                ["License", _link(LICENSE_URL, "BSD 3-Clause License")],
+            ],
+            headers=["Resource", "Address"],
+            raw_columns=(1,),
+        ),
+        heading("Disclaimer"),
+        paragraph(
+            "The software is provided as is, without warranty of any kind. Local "
+            "repository deletion and re-cloning are irreversible operations; commits that "
+            "were never pushed are lost. Full terms are available in the disclaimer "
+            "document."
+        ),
+        heading("Author"),
+        paragraph("Copyright (c) 2026, Alexander Suvorov. All rights reserved."),
+    ]
+    return page("".join(body))
+
+
+class AboutDialog(DocumentDialog):
     def __init__(self, parent=None):
-        super().__init__(parent)
-        self.setWindowTitle("About")
-        self.setFixedSize(450, 400)
-        self.setModal(True)
-        self.setup_ui()
-
-    def setup_ui(self):
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0)
-        main_layout.setSpacing(0)
-
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setStyleSheet("""
-            QScrollArea {
-                border: none;
-                background-color: transparent;
-            }
-            QScrollBar:vertical {
-                background-color: #1e1e1e;
-                width: 8px;
-                border-radius: 4px;
-            }
-            QScrollBar::handle:vertical {
-                background-color: #3a3a3a;
-                border-radius: 4px;
-                min-height: 30px;
-            }
-            QScrollBar::handle:vertical:hover {
-                background-color: #4a4a4a;
-            }
-            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {
-                border: none;
-                background: none;
-                height: 0px;
-            }
-        """)
-
-        content_widget = QWidget()
-        content_widget.setStyleSheet(f"background-color: {ModernDarkTheme.CARD_BG};")
-        layout = QVBoxLayout(content_widget)
-        layout.setContentsMargins(30, 30, 30, 30)
-        layout.setSpacing(12)
-
-        title = QLabel(ConfigManager.APP_FULL_NAME)
-        title_font = QFont()
-        title_font.setPointSize(18)
-        title_font.setBold(True)
-        title.setFont(title_font)
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet(f"color: {ModernDarkTheme.PRIMARY_COLOR};")
-        layout.addWidget(title)
-
-        version = QLabel("Version v1.0.9")
-        version.setAlignment(Qt.AlignCenter)
-        version.setStyleSheet(f"color: {ModernDarkTheme.TEXT_SECONDARY}; font-size: 12px;")
-        layout.addWidget(version)
-
-        layout.addSpacing(10)
-
-        desc = QLabel(
-            "Desktop GUI application for batch synchronization\n"
-            "of Forgejo repositories to local machine."
-        )
-        desc.setAlignment(Qt.AlignCenter)
-        desc.setStyleSheet(f"color: {ModernDarkTheme.TEXT_PRIMARY}; font-size: 12px;")
-        layout.addWidget(desc)
-
-        layout.addSpacing(15)
-
-        separator = QFrame()
-        separator.setFrameShape(QFrame.HLine)
-        separator.setStyleSheet(f"background-color: {ModernDarkTheme.BORDER_COLOR};")
-        layout.addWidget(separator)
-
-        layout.addSpacing(10)
-
-        links_layout = QVBoxLayout()
-        links_layout.setSpacing(6)
-
-        links = [
-            ("Website", "https://smartlegionlab.github.io"),
-            ("GitHub Repository", "https://github.com/smartlegionlab/forgejo-sync-manager-gui"),
-            ("Core Library", "https://github.com/smartlegionlab/forgejo-sync-manager-core"),
-            ("Disclaimer", "https://github.com/smartlegionlab/forgejo-sync-manager-gui/blob/master/DISCLAIMER.md"),
-            ("License (BSD 3-Clause)", "https://github.com/smartlegionlab/forgejo-sync-manager-gui/blob/master/LICENSE"),
-        ]
-
-        for text, url in links:
-            link_label = QLabel(f'<a href="{url}" style="color: {ModernDarkTheme.PRIMARY_COLOR}; text-decoration: none;">{text}</a>')
-            link_label.setOpenExternalLinks(True)
-            link_label.setAlignment(Qt.AlignCenter)
-            link_label.setStyleSheet("font-size: 12px;")
-            links_layout.addWidget(link_label)
-
-        layout.addLayout(links_layout)
-
-        layout.addSpacing(10)
-
-        separator2 = QFrame()
-        separator2.setFrameShape(QFrame.HLine)
-        separator2.setStyleSheet(f"background-color: {ModernDarkTheme.BORDER_COLOR};")
-        layout.addWidget(separator2)
-
-        layout.addSpacing(10)
-
-        copyright_label = QLabel("Copyright (c) 2026, Alexander Suvorov")
-        copyright_label.setAlignment(Qt.AlignCenter)
-        copyright_label.setStyleSheet(f"color: {ModernDarkTheme.TEXT_SECONDARY}; font-size: 10px;")
-        layout.addWidget(copyright_label)
-
-        layout.addStretch()
-
-        scroll_area.setWidget(content_widget)
-        main_layout.addWidget(scroll_area)
-
-        button_layout = QHBoxLayout()
-        button_layout.setContentsMargins(20, 10, 20, 15)
-
-        close_btn = QPushButton("Close")
-        close_btn.setFixedHeight(32)
-        close_btn.setMinimumWidth(80)
-        close_btn.clicked.connect(self.accept)
-        close_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {ModernDarkTheme.PRIMARY_COLOR};
-                color: white;
-                font-weight: bold;
-                border: none;
-                border-radius: 4px;
-            }}
-            QPushButton:hover {{
-                background-color: #1a75ff;
-            }}
-        """)
-
-        button_layout.addStretch()
-        button_layout.addWidget(close_btn)
-        main_layout.addLayout(button_layout)
+        super().__init__("About", build_about_document(), parent, width=760, height=660)
