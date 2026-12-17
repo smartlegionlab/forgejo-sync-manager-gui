@@ -2,200 +2,176 @@
 import os
 import sys
 
-from PyQt5.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
-    QGroupBox, QCheckBox, QMessageBox
-)
 from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QFont
+from PyQt5.QtWidgets import (
+    QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel,
+    QMessageBox, QVBoxLayout, QWidget, QDialog
+)
 
 from ui.paths import app_icon_path
-from ui.theme import ModernDarkTheme
+from ui.version import __version__
+from ui.widgets.buttons import make_button
+
+ENTRY_NAME = "forgejo-sync-manager"
+MENU_DIR = "~/.local/share/applications"
+DESKTOP_DIR = "~/Desktop"
 
 
 class DesktopEntryDialog(QDialog):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.parent = parent
         self.setWindowTitle("Create Desktop Entry")
-        self.setMinimumWidth(500)
+        self.setMinimumWidth(560)
         self.setModal(True)
 
         self.app_name = "Forgejo Sync Manager"
-        self.app_executable = sys.executable
         self.app_path = os.path.abspath(sys.argv[0])
-        self.icon_path = self.find_icon_path()
+        self.icon_path = app_icon_path()
 
-        self.setup_ui()
-        self.center_dialog()
+        self._build()
 
-    def find_icon_path(self):
-        return app_icon_path()
-
-    def setup_ui(self):
+    def _build(self):
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(20, 20, 20, 20)
-        layout.setSpacing(15)
+        layout.setContentsMargins(16, 16, 16, 12)
+        layout.setSpacing(10)
 
-        title_label = QLabel("Create Desktop Entry")
-        title_font = QFont()
-        title_font.setPointSize(14)
-        title_font.setBold(True)
-        title_label.setFont(title_font)
-        title_label.setAlignment(Qt.AlignCenter)
-        title_label.setStyleSheet(f"color: {ModernDarkTheme.PRIMARY_COLOR};")
-        layout.addWidget(title_label)
+        header = QLabel("Create Desktop Entry")
+        header.setObjectName("titleLabel")
+        layout.addWidget(header)
 
-        info_group = QGroupBox("Application Information")
-        info_layout = QVBoxLayout(info_group)
-
-        info_text = QLabel(
-            f"<b>Name:</b> {self.app_name}<br>"
-            f"<b>Application Path:</b> {self.app_path}<br>"
-            f"<b>Icon:</b> {self.icon_path if self.icon_path else 'Not found'}"
+        subtitle = QLabel(
+            "The entry points to the running copy of the application and the active "
+            "Python interpreter."
         )
-        info_text.setTextFormat(Qt.RichText)
-        info_text.setWordWrap(True)
-        info_layout.addWidget(info_text)
+        subtitle.setObjectName("subtitleLabel")
+        subtitle.setWordWrap(True)
+        layout.addWidget(subtitle)
 
+        info_group = QGroupBox("Application information")
+        info_layout = QVBoxLayout(info_group)
+        grid = QGridLayout()
+        grid.setHorizontalSpacing(12)
+        grid.setVerticalSpacing(6)
+        grid.setColumnStretch(1, 1)
+        for row, (caption, value) in enumerate((
+            ("Name", self.app_name),
+            ("Version", __version__),
+            ("Executable", sys.executable),
+            ("Entry point", self.app_path),
+            ("Icon", self.icon_path or "System fallback icon"),
+        )):
+            caption_label = QLabel(caption)
+            caption_label.setObjectName("fieldLabel")
+            value_label = QLabel(str(value))
+            value_label.setObjectName("fieldValue")
+            value_label.setWordWrap(True)
+            value_label.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            grid.addWidget(caption_label, row, 0, Qt.AlignTop)
+            grid.addWidget(value_label, row, 1)
+        holder = QWidget()
+        holder.setLayout(grid)
+        info_layout.addWidget(holder)
         layout.addWidget(info_group)
 
-        options_group = QGroupBox("Create shortcuts in:")
+        options_group = QGroupBox("Create shortcuts in")
         options_layout = QVBoxLayout(options_group)
-
-        self.app_menu_checkbox = QCheckBox("Application Menu (~/.local/share/applications/)")
+        self.app_menu_checkbox = QCheckBox(f"Application menu ({MENU_DIR})")
         self.app_menu_checkbox.setChecked(True)
+        self.desktop_checkbox = QCheckBox(f"Desktop ({DESKTOP_DIR})")
         options_layout.addWidget(self.app_menu_checkbox)
-
-        self.desktop_checkbox = QCheckBox("Desktop (~/Desktop/)")
-        self.desktop_checkbox.setChecked(False)
         options_layout.addWidget(self.desktop_checkbox)
-
         layout.addWidget(options_group)
 
-        note_label = QLabel(
-            "Note: After creation, you may need to log out and back in "
-            "or restart your desktop for the entry to appear in the menu."
+        note = QLabel(
+            "The application menu entry may require a re-login or a desktop restart "
+            "before it appears. Desktop shortcuts may need to be marked as trusted in "
+            "the file manager."
         )
-        note_label.setWordWrap(True)
-        note_label.setStyleSheet(f"color: {ModernDarkTheme.TEXT_SECONDARY}; font-size: 11px; padding: 8px;")
-        layout.addWidget(note_label)
+        note.setObjectName("hintLabel")
+        note.setWordWrap(True)
+        layout.addWidget(note)
 
-        button_layout = QHBoxLayout()
-        button_layout.setSpacing(10)
+        layout.addStretch()
 
-        self.create_btn = QPushButton("Create Entry")
-        self.create_btn.setMinimumHeight(35)
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        cancel_btn = make_button("Cancel", "ghost", min_width=110)
+        cancel_btn.clicked.connect(self.reject)
+        self.create_btn = make_button("Create Entry", "primary", min_width=140)
         self.create_btn.clicked.connect(self.create_desktop_entry)
-
-        self.cancel_btn = QPushButton("Cancel")
-        self.cancel_btn.setMinimumHeight(35)
-        self.cancel_btn.clicked.connect(self.reject)
-
-        button_layout.addStretch()
-        button_layout.addWidget(self.create_btn)
-        button_layout.addWidget(self.cancel_btn)
-
-        layout.addLayout(button_layout)
-
-    def center_dialog(self):
-        if self.parent:
-            x = self.parent.x() + (self.parent.width() - self.width()) // 2
-            y = self.parent.y() + (self.parent.height() - self.height()) // 2
-            self.move(x, y)
+        buttons.addWidget(cancel_btn)
+        buttons.addWidget(self.create_btn)
+        layout.addLayout(buttons)
 
     def create_desktop_entry(self):
-        created_files = []
-        errors = []
-
+        targets = []
         if self.app_menu_checkbox.isChecked():
-            success, message = self.create_app_menu_entry()
-            if success:
-                created_files.append(message)
-            else:
-                errors.append(message)
-
+            targets.append(MENU_DIR)
         if self.desktop_checkbox.isChecked():
-            success, message = self.create_desktop_shortcut()
-            if success:
-                created_files.append(message)
-            else:
-                errors.append(message)
+            targets.append(DESKTOP_DIR)
 
-        if created_files and not errors:
+        if not targets:
             QMessageBox.information(
-                self,
-                "Success",
-                f"Desktop entry created successfully!\n\nCreated:\n" + "\n".join(f"• {f}" for f in created_files)
+                self, "Nothing to create",
+                "Select at least one location for the shortcut."
+            )
+            return
+
+        created = []
+        errors = []
+        for target in targets:
+            success, result = self._write_entry(target)
+            if success:
+                created.append(result)
+            else:
+                errors.append(result)
+
+        if created and not errors:
+            QMessageBox.information(
+                self, "Desktop entry created",
+                "Created:\n" + "\n".join(created)
             )
             self.accept()
-        elif created_files and errors:
+            return
+
+        if created:
             QMessageBox.warning(
-                self,
-                "Partial Success",
-                f"Some entries were created with issues:\n\n"
-                f"Created:\n" + "\n".join(f"• {f}" for f in created_files) +
-                f"\n\nErrors:\n" + "\n".join(f"• {e}" for e in errors)
+                self, "Partially created",
+                "Created:\n" + "\n".join(created) + "\n\nErrors:\n" + "\n".join(errors)
             )
             self.accept()
-        elif errors:
-            QMessageBox.critical(
-                self,
-                "Error",
-                f"Failed to create desktop entries:\n\n" + "\n".join(f"• {e}" for e in errors)
-            )
+            return
 
-    def create_app_menu_entry(self):
+        QMessageBox.critical(
+            self, "Not created",
+            "The entries were not created:\n" + "\n".join(errors)
+        )
+
+    def _write_entry(self, target_dir: str):
         try:
-            desktop_dir = os.path.expanduser("~/.local/share/applications")
-            os.makedirs(desktop_dir, exist_ok=True)
+            directory = os.path.expanduser(target_dir)
+            os.makedirs(directory, exist_ok=True)
+            path = os.path.join(directory, f"{ENTRY_NAME}.desktop")
+            with open(path, 'w', encoding='utf-8') as handle:
+                handle.write(self._desktop_content())
+            os.chmod(path, 0o755)
+            return True, path
+        except OSError as error:
+            return False, f"{target_dir}: {error}"
 
-            desktop_file = os.path.join(desktop_dir, "forgejo-sync-manager.desktop")
-
-            content = self.generate_desktop_content()
-
-            with open(desktop_file, 'w', encoding='utf-8') as f:
-                f.write(content)
-
-            os.chmod(desktop_file, 0o755)
-
-            return True, desktop_file
-        except Exception as e:
-            return False, str(e)
-
-    def create_desktop_shortcut(self):
-        try:
-            desktop_dir = os.path.expanduser("~/Desktop")
-            os.makedirs(desktop_dir, exist_ok=True)
-
-            desktop_file = os.path.join(desktop_dir, "forgejo-sync-manager.desktop")
-
-            content = self.generate_desktop_content()
-
-            with open(desktop_file, 'w', encoding='utf-8') as f:
-                f.write(content)
-
-            os.chmod(desktop_file, 0o755)
-
-            return True, desktop_file
-        except Exception as e:
-            return False, str(e)
-
-    def generate_desktop_content(self):
-        python_exec = sys.executable
-
-        exec_line = f'"{python_exec}" "{self.app_path}"'
-
-        content = f"""[Desktop Entry]
-Version=v1.0.9
-Type=Application
-Name={self.app_name}
-Comment=A powerful desktop application for managing Forgejo repositories with intelligent synchronization
-Exec={exec_line}
-Icon={self.icon_path if self.icon_path else 'system-run'}
-Terminal=false
-Categories=Utility;Development;
-StartupNotify=true
-Keywords=forgejo;git;repository;sync;manager;
-"""
-        return content
+    def _desktop_content(self) -> str:
+        exec_line = f'"{sys.executable}" "{self.app_path}"'
+        icon = self.icon_path if self.icon_path else "system-run"
+        return (
+            "[Desktop Entry]\n"
+            "Version=1.0\n"
+            "Type=Application\n"
+            f"Name={self.app_name}\n"
+            "Comment=Forgejo repository synchronization\n"
+            f"Exec={exec_line}\n"
+            f"Icon={icon}\n"
+            "Terminal=false\n"
+            "Categories=Utility;Development;\n"
+            "StartupNotify=true\n"
+            "Keywords=forgejo;git;repository;sync;manager;\n"
+        )
