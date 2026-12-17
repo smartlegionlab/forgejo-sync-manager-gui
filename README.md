@@ -30,10 +30,11 @@ Desktop GUI application for batch synchronization of Forgejo repositories to loc
 - Visual repository list with search and filter capabilities
 - Full repository recloning option
 - Local repository deletion
-- Batch delete all local repositories with progress tracking
+- Non-blocking repository loading, synchronization and deletion in worker threads
 - One-click open in browser or local folder
 - Persistent configuration storage
 - Multi-repository selection for batch operations
+- Resizable details panel and persistent window layout
 
 ## Requirements
 
@@ -230,74 +231,118 @@ python app.py
 
 ## Configuration
 
-On first run, the setup dialog will guide you through:
+On first run, the setup dialog guides through:
 
 1. Server URL (e.g., `http://localhost:3000`)
 2. Personal access token with `read:repository` and `read:user` scopes
 
-Configuration is stored in `~/forgejo-sync-manager/config.json`
+The connection is verified before the configuration is written. The dialog is also available later from `Tools -> Settings` (`Ctrl+,`).
+
+Configuration is stored in `~/forgejo-sync-manager/config.json`. The file contains the token in plain text and is never modified by the application except when the settings are saved.
 
 ## GUI Interface
 
 ### Main Window Components
 
-- **Top Panel**: Application title and description
-- **Info Panel**: Connection status, user info (clickable), server URL (clickable), repository statistics
-- **Repository Table**: List of all repositories with columns:
-  - `#` - Index number
-  - `Repository` - Repository name
+- **Header bar**: Application title, connection indicator, account name (clickable, opens the account window) and server URL (clickable, opens the server in the default browser). Can be hidden from `View -> Header Bar` (`Ctrl+H`).
+- **Content stack**: Two pages share the central area. The loading page is shown while the repository list is fetched; the workspace page is shown once the data is available.
+- **Loading page**: Step message (`Connecting to Forgejo`, `Reading the account profile`, `Downloading the repository list`, `Checking local copies`) and a determinate progress bar. The `Cancel` button stops the worker; on failure the page reports the error and offers `Retry` and `Settings`.
+- **Repository table**: Resizable panel on the left of a splitter. Columns:
+  - `#` - position in the current view
+  - `Repository` - repository name; the full name is shown in the tooltip
   - `Type` - Public or Private
-  - `Size` - Repository size in MB
-  - `Status` - Local or Remote
-- **Search & Filter**: Search by name, filter by Public/Private/Forks/Local/Remote
-- **Action Buttons**:
-  - `Sync All` - Clone missing repositories and update all local copies
-  - `Update Only` - Update only already cloned repositories
-  - `Re-clone All` - Delete all local copies and clone again from server
-  - `Delete All` - Delete ALL local repository copies with progress tracking
+  - `Size` - size reported by the API, converted from kilobytes
+  - `Status` - Local when a clone with a `.git` directory exists on disk, otherwise Remote
+- **Search & Filter**: Name search with a 150 ms debounce, filter by Public / Private / Forks / Local / Remote, view counter and a `Refresh` button (`F5`).
+- **Details panel**: Right side of the splitter, width adjustable, toggle with `View -> Details Panel` (`Ctrl+D`). Shows the selected repository: type, clone state and fork badges, full name, size, default branch, last update time, local path and description; actions `Open Folder`, `Open in Browser`, `Sync` and `Delete Local` apply to that repository.
+- **Action bar**: Buttons below the workspace.
+  - `Sync All` - Clone missing repositories and pull updates into the existing clones
+  - `Update Only` - Pull updates into the already cloned repositories; nothing is cloned
+  - `Re-clone All` - Delete every local copy and clone it again from the server
+  - `Delete All` - Delete all local repository copies
+  - `Exit` - Close the application (`Ctrl+Q`)
+- **Status bar**: Current status message on the left; progress of a running background task with a `Cancel` button; account counters on the right (`Total`, `Private`, `Local`). The `Local` counter opens the repositories folder. The counters can be hidden with `View -> Statistics Bar` (`Ctrl+B`).
+
+The workspace uses a draggable splitter; no panel collapses to zero width. Window geometry, splitter position and panel visibility are stored with `QSettings` and restored on the next start. `View -> Reset Layout` restores the default state.
 
 ### Context Menu (Right-click on repository)
 
-- `Sync` - Clone if missing, update if exists
-- `Re-clone` - Delete local copy and clone again
-- `Delete Local` - Remove local repository folder (for local repositories only)
-- `Open Local Folder` - Open repository folder in file manager (single selection)
-- `Open in Browser` - Open repository on Forgejo web interface (single selection)
+- `Sync (N)` - Clone if missing, update if present
+- `Re-clone (N)` - Delete the local copy and clone it again
+- `Delete Local (N)` - Remove local repository folders (local repositories only)
+- `Open Local Folder` - Open the repository folder in the file manager (single selection)
+- `Open in Browser` - Open the repository on the Forgejo web interface (single selection)
+- `Show Details` - Open the repository details window (single selection)
+
+### Menus
+
+| Menu | Entries |
+|------|---------|
+| `File` | Refresh Repositories, Sync All, Update Only, Re-clone All, Delete All Local Repositories, Create Desktop Entry, Exit |
+| `Edit` | Focus Search, Select All Rows, Clear Selection |
+| `View` | Header Bar, Details Panel, Statistics Bar, Reset Layout |
+| `Tools` | Settings, Open Repositories Folder |
+| `Help` | Help, Keyboard Shortcuts, About |
 
 ### Keyboard Shortcuts
 
 | Shortcut       | Action                            |
 |----------------|-----------------------------------|
+| `F5`           | Refresh Repositories              |
 | `Ctrl+Shift+S` | Sync All Repositories             |
 | `Ctrl+Shift+U` | Update Only Existing Repositories |
 | `Ctrl+Shift+R` | Re-clone All Repositories         |
 | `Ctrl+Shift+D` | Delete All Local Repositories     |
 | `Ctrl+Q`       | Exit Application                  |
+| `Ctrl+F`       | Focus Search                      |
+| `Ctrl+A`       | Select All Rows                   |
+| `Ctrl+Shift+A` | Clear Selection                   |
+| `Ctrl+H`       | Toggle Header Bar                 |
+| `Ctrl+D`       | Toggle Details Panel              |
+| `Ctrl+B`       | Toggle Statistics Bar             |
 | `Ctrl+,`       | Open Settings                     |
+| `Ctrl+Shift+O` | Open Repositories Folder          |
+| `F1`           | Open Help                         |
 | `Ctrl+/`       | Show Keyboard Shortcuts           |
-| `Ctrl+Shift+A` | Show About Dialog                 |
+| `Ctrl+Alt+A`   | Show About Dialog                 |
+
+`Help -> Keyboard Shortcuts` is generated from the registered menu actions, so it always lists the active combinations.
 
 ### Information Dialogs
 
-- **Click on username** - Shows user information dialog with statistics
-- **Click on server URL** - Opens Forgejo server in default browser
+- **Click on the account name** - Account window with the server, repository counters and local copy count
+- **Click on the server URL** - Opens the Forgejo server in the default browser
+- **`Help -> Help`** (`F1`) - Full reference: overview, connection setup, repository table, operations, deletion, layout, troubleshooting, data safety
+- **`Help -> About`** - Version, capabilities, environment (Python, PyQt5, Qt, platform, core library), links, disclaimer
 
 ## Synchronization Dialog
 
-When starting any sync operation, a dialog appears showing:
-- Real-time progress bar
-- Current repository being processed
-- Operation log with timestamps
-- Summary statistics upon completion
+Any sync operation opens a window with:
+- Progress bar and `processed / total` counter
+- Current repository name
+- Operation log with timestamps and one line per repository
+- Summary on completion: cloned, updated, re-cloned, failed, plus a cancellation note
+- `Cancel` stops the queue after the repository that is currently being processed
 
-## Delete All Dialog
+## Deletion
 
-When clicking the "Delete All" button, a dialog appears showing:
-- Real-time progress bar
-- Current repository being deleted
-- Operation log with timestamps
-- Summary statistics upon completion (deleted/not found/failed)
-- Cancel option to stop the operation
+Deletion is confirmed in a dedicated window that lists the number of repositories, the repositories folder and the size reported by the server.
+
+The removal itself runs in a background `QThread`, so the main window stays responsive:
+- Progress and a `Cancel` button are shown in the status bar
+- Table rows are refreshed in batches of 120 ms instead of one by one
+- Every target path is resolved against the repositories folder; names with path separators, `..` or targets outside the folder are refused
+- Summary in the status bar: deleted, missing, failed, cancelled
+
+Deletion is not reversible. Commits that were never pushed exist only in the local folder and disappear with it.
+
+## How It Works
+
+1. **Authentication**: Token-based authentication via Forgejo API
+2. **Repository Discovery**: Fetches complete repository list with pagination (50 per page)
+3. **Sync Operations**: Uses authenticated URLs with embedded token for Git operations
+4. **Real-time UI Updates**: Repository status changes immediately after each successful operation
+5. **Non-blocking UI**: Repository loading, synchronization and deletion run in worker threads; the interface never waits for the file system or the network
 
 ## How It Works
 
