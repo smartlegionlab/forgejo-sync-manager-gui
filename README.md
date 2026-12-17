@@ -343,12 +343,9 @@ Deletion is not reversible. Commits that were never pushed exist only in the loc
 4. **Real-time UI Updates**: Repository status changes immediately after each successful operation
 5. **Non-blocking UI**: Repository loading, synchronization and deletion run in worker threads; the interface never waits for the file system or the network
 
-## How It Works
+## Application Icon
 
-1. **Authentication**: Token-based authentication via Forgejo API
-2. **Repository Discovery**: Fetches complete repository list with pagination (50 per page)
-3. **Sync Operations**: Uses authenticated URLs with embedded token for Git operations
-4. **Real-time UI Updates**: Repository status changes immediately after each successful operation
+`data/icons/icon.jpeg` is the application icon. It is referenced by `app.py` (window icon), the desktop entry dialog (`File -> Create Desktop Entry`) and `install.sh` (menu entry `Icon=` key). The icon is a 512x512 JPEG; the file name and location are part of the installation layout, so replacing the image keeps every reference valid.
 
 ---
 
