@@ -1,4 +1,4 @@
-# forgejo-sync-manager-gui <sup>v1.0.9</sup>
+# forgejo-sync-manager-gui <sup>v1.1.0</sup>
 
 ---
 
