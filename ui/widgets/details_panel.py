@@ -172,30 +172,21 @@ class DetailsPanel(QFrame):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
-        first_row = QHBoxLayout()
-        first_row.setContentsMargins(0, 0, 0, 0)
-        first_row.setSpacing(8)
         self.open_folder_btn = make_button("Open Folder", "default", min_height=30)
         self.open_folder_btn.clicked.connect(self._emit_open_folder)
         self.open_browser_btn = make_button("Open in Browser", "default", min_height=30)
         self.open_browser_btn.clicked.connect(self._emit_open_browser)
-        first_row.addWidget(self.open_folder_btn)
-        first_row.addWidget(self.open_browser_btn)
-
-        second_row = QHBoxLayout()
-        second_row.setContentsMargins(0, 0, 0, 0)
-        second_row.setSpacing(8)
         self.sync_btn = make_button("Sync", "primary", min_height=30)
         self.sync_btn.setToolTip("Clone the repository if missing, otherwise pull updates")
         self.sync_btn.clicked.connect(self._emit_sync)
         self.delete_btn = make_button("Delete Local", "danger", min_height=30)
         self.delete_btn.setToolTip("Remove the local copy from the disk")
         self.delete_btn.clicked.connect(self._emit_delete)
-        second_row.addWidget(self.sync_btn)
-        second_row.addWidget(self.delete_btn)
 
-        layout.addLayout(first_row)
-        layout.addLayout(second_row)
+        layout.addWidget(self.open_folder_btn)
+        layout.addWidget(self.open_browser_btn)
+        layout.addWidget(self.sync_btn)
+        layout.addWidget(self.delete_btn)
         return widget
 
     @staticmethod

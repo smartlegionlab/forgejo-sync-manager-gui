@@ -28,16 +28,13 @@ from ui.widgets.loading_page import LoadingPage
 from ui.widgets.repo_table import RepoTable
 from ui.widgets.stats_widget import StatsWidget
 from ui.widgets.task_progress import TaskProgressWidget
-from ui.version import __version__
 from ui.workers.delete_worker import DeleteWorker
 from ui.workers.load_worker import LoadWorker
-
-VERSION = __version__
 
 SETTINGS_ORGANIZATION = "smartlegionlab"
 SETTINGS_APPLICATION = "forgejo-sync-manager-gui"
 
-DEFAULT_SPLITTER_SIZES = [840, 320]
+DEFAULT_SPLITTER_SIZES = [760, 380]
 DELETE_FLUSH_INTERVAL_MS = 120
 
 
@@ -98,9 +95,14 @@ class MainWindow(QMainWindow):
         self.loading_page.cancel_requested.connect(self.cancel_loading)
         self.stack.addWidget(self.loading_page)
         self.stack.addWidget(self.create_content())
+        self.stack.currentChanged.connect(self._on_page_changed)
         layout.addWidget(self.stack, 1)
 
         self.setup_status_bar()
+
+    def _on_page_changed(self, index: int):
+        if index == 1 and self.settings.value("window/splitter") is None:
+            self.splitter.setSizes(DEFAULT_SPLITTER_SIZES)
 
     def create_header(self) -> QWidget:
         frame = QFrame()
