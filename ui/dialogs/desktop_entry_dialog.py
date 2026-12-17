@@ -9,6 +9,7 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QFont
 
+from ui.paths import app_icon_path
 from ui.theme import ModernDarkTheme
 
 
@@ -29,10 +30,7 @@ class DesktopEntryDialog(QDialog):
         self.center_dialog()
 
     def find_icon_path(self):
-        from pathlib import Path
-        project_root = Path(__file__).parent.parent.parent
-        icon_path = project_root / "data" / "icons" / "icon.jpeg"
-        return str(icon_path) if icon_path.exists() else ""
+        return app_icon_path()
 
     def setup_ui(self):
         layout = QVBoxLayout(self)

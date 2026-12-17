@@ -6,7 +6,7 @@ import webbrowser
 from PyQt5.QtCore import QSettings, Qt, QTimer
 from PyQt5.QtGui import QKeySequence
 from PyQt5.QtWidgets import (
-    QAction, QApplication, QFrame, QHBoxLayout, QLabel, QMainWindow,
+    QAction, QApplication, QDialog, QFrame, QHBoxLayout, QLabel, QMainWindow,
     QMessageBox, QSplitter, QStackedWidget, QStatusBar, QVBoxLayout, QWidget
 )
 
@@ -74,7 +74,11 @@ class MainWindow(QMainWindow):
         self.restore_ui_state()
         self.center_on_screen()
 
-        QTimer.singleShot(60, self.initialize)
+        self._initialize_timer = QTimer(self)
+        self._initialize_timer.setSingleShot(True)
+        self._initialize_timer.setInterval(60)
+        self._initialize_timer.timeout.connect(self.initialize)
+        self._initialize_timer.start()
 
     def setup_ui(self):
         central = QWidget()
@@ -722,7 +726,30 @@ class MainWindow(QMainWindow):
     def show_about(self):
         AboutDialog(self).exec_()
 
+    def shutdown(self):
+        self._stop_threads()
+        self.save_ui_state()
+
+    def _stop_threads(self):
+        if self.load_worker is not None and self.load_worker.isRunning():
+            self.load_worker.stop()
+            self.load_worker.wait(3000)
+        if self.delete_worker is not None and self.delete_worker.isRunning():
+            self.delete_worker.stop()
+            self.delete_worker.wait(5000)
+        for dialog in self.findChildren(QDialog):
+            worker = getattr(dialog, "worker", None)
+            if worker is not None and worker.isRunning():
+                worker.stop()
+                worker.wait(5000)
+            test_worker = getattr(dialog, "test_worker", None)
+            if test_worker is not None and test_worker.isRunning():
+                test_worker.wait(3000)
+
     def closeEvent(self, event):
+        if self._initialize_timer.isActive():
+            self._initialize_timer.stop()
+
         if self.delete_worker is not None and self.delete_worker.isRunning():
             reply = QMessageBox.question(
                 self,
