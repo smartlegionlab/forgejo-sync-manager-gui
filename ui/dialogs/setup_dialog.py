@@ -1,24 +1,26 @@
 # Copyright (©) 2026, Alexander Suvorov. All rights reserved.
-import sys
-import os
-from PyQt5.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QPushButton, QScrollArea, QWidget, QMessageBox
-)
-from PyQt5.QtCore import Qt, QThread, pyqtSignal
-from PyQt5.QtGui import QFont
-
 import requests
+from PyQt5.QtCore import QThread, pyqtSignal
+from PyQt5.QtWidgets import (
+    QDialog, QFrame, QHBoxLayout, QLabel, QLineEdit, QVBoxLayout
+)
+
 from forgejo_sync_manager_core.core.auth import ForgejoAuth
 from forgejo_sync_manager_core.core.api_client import ForgejoAPIClient
 from ui.theme import ModernDarkTheme
+from ui.widgets.buttons import make_button
+
+SETUP_HINT = (
+    "The token is stored in ~/forgejo-sync-manager/config.json and is used only for "
+    "the Forgejo API and Git operations."
+)
 
 
 class ConnectionTestWorker(QThread):
-    finished_signal = pyqtSignal(bool, str, object, object)
+    finished_signal = pyqtSignal(bool, str, object)
 
-    def __init__(self, server_url: str, token: str):
-        super().__init__()
+    def __init__(self, server_url: str, token: str, parent=None):
+        super().__init__(parent)
         self.server_url = server_url
         self.token = token
 
@@ -32,15 +34,20 @@ class ConnectionTestWorker(QThread):
             client = ForgejoAPIClient(auth)
             user_info = client.get_user_info()
             auth.username = user_info.get('login', '')
-
-            self.finished_signal.emit(True, f"Connected as: @{auth.username}", auth, user_info)
-
+            self.finished_signal.emit(True, f"Connected as @{auth.username}", auth)
         except requests.exceptions.ConnectionError:
-            self.finished_signal.emit(False, f"Cannot connect to {self.server_url}", None, None)
-        except requests.exceptions.HTTPError:
-            self.finished_signal.emit(False, "Invalid token", None, None)
-        except Exception as e:
-            self.finished_signal.emit(False, str(e), None, None)
+            self.finished_signal.emit(
+                False, f"Cannot connect to {self.server_url}", None
+            )
+        except requests.exceptions.HTTPError as error:
+            status = error.response.status_code if error.response is not None else ""
+            if str(status) == "401":
+                message = "The token was rejected (401). Check the token and its scopes."
+            else:
+                message = f"The server answered with an error ({status})"
+            self.finished_signal.emit(False, message, None)
+        except Exception as error:
+            self.finished_signal.emit(False, str(error), None)
 
 
 class SetupDialog(QDialog):
@@ -49,201 +56,140 @@ class SetupDialog(QDialog):
         self.config_manager = config_manager
         self.test_worker = None
 
-        self.setWindowTitle("Forgejo Setup")
-        self.setMinimumSize(550, 400)
+        self.setWindowTitle("Forgejo Connection")
+        self.setMinimumSize(560, 380)
         self.setModal(True)
 
-        self.setup_ui()
+        self._build()
+        self._load_config()
 
-    def setup_ui(self):
-        main_layout = QVBoxLayout(self)
-        main_layout.setContentsMargins(20, 20, 20, 20)
-        main_layout.setSpacing(15)
+    def _build(self):
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(16, 16, 16, 12)
+        layout.setSpacing(10)
 
-        title = QLabel("Welcome to Forgejo Sync Manager")
-        title_font = QFont()
-        title_font.setPointSize(16)
-        title_font.setBold(True)
-        title.setFont(title_font)
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet(f"color: {ModernDarkTheme.PRIMARY_COLOR};")
-        main_layout.addWidget(title)
+        card = QFrame()
+        card.setObjectName("card")
+        card_layout = QVBoxLayout(card)
+        card_layout.setContentsMargins(18, 16, 18, 16)
+        card_layout.setSpacing(8)
 
-        subtitle = QLabel("Please configure your Forgejo connection")
-        subtitle.setAlignment(Qt.AlignCenter)
-        subtitle.setStyleSheet(f"color: {ModernDarkTheme.TEXT_SECONDARY}; margin-bottom: 10px;")
-        main_layout.addWidget(subtitle)
+        title = QLabel("Forgejo connection")
+        title.setObjectName("titleLabel")
+        card_layout.addWidget(title)
 
-        scroll_area = QScrollArea()
-        scroll_area.setWidgetResizable(True)
-        scroll_area.setStyleSheet("border: none; background-color: transparent;")
-        scroll_area.setMinimumHeight(250)
+        subtitle = QLabel(
+            "The server URL and a personal access token are required to load the "
+            "repository list."
+        )
+        subtitle.setObjectName("subtitleLabel")
+        subtitle.setWordWrap(True)
+        card_layout.addWidget(subtitle)
 
-        content_widget = QWidget()
-        content_layout = QVBoxLayout(content_widget)
-        content_layout.setSpacing(15)
+        card_layout.addSpacing(6)
 
-        server_label = QLabel("Forgejo Server URL")
-        server_label.setStyleSheet(f"color: {ModernDarkTheme.TEXT_PRIMARY}; font-weight: bold;")
-        content_layout.addWidget(server_label)
+        server_label = QLabel("Server URL")
+        server_label.setObjectName("fieldLabel")
+        card_layout.addWidget(server_label)
 
         self.server_input = QLineEdit()
         self.server_input.setPlaceholderText("http://localhost:3000")
-        self.server_input.setMinimumHeight(35)
-        self.server_input.setStyleSheet(f"""
-            QLineEdit {{
-                background-color: {ModernDarkTheme.CARD_BG};
-                border: 1px solid {ModernDarkTheme.BORDER_COLOR};
-                border-radius: 6px;
-                padding: 8px 12px;
-                color: {ModernDarkTheme.TEXT_PRIMARY};
-                font-size: 13px;
-            }}
-            QLineEdit:focus {{
-                border: 2px solid {ModernDarkTheme.PRIMARY_COLOR};
-            }}
-        """)
-        content_layout.addWidget(self.server_input)
+        self.server_input.setMinimumHeight(32)
+        card_layout.addWidget(self.server_input)
 
-        token_label = QLabel("Access Token")
-        token_label.setStyleSheet(f"color: {ModernDarkTheme.TEXT_PRIMARY}; font-weight: bold; margin-top: 10px;")
-        content_layout.addWidget(token_label)
+        token_label = QLabel("Personal access token")
+        token_label.setObjectName("fieldLabel")
+        card_layout.addWidget(token_label)
 
+        token_row = QHBoxLayout()
+        token_row.setSpacing(8)
         self.token_input = QLineEdit()
-        self.token_input.setPlaceholderText("Personal Access Token")
+        self.token_input.setPlaceholderText("Token with read:repository and read:user scopes")
         self.token_input.setEchoMode(QLineEdit.Password)
-        self.token_input.setMinimumHeight(35)
-        self.token_input.setStyleSheet(f"""
-            QLineEdit {{
-                background-color: {ModernDarkTheme.CARD_BG};
-                border: 1px solid {ModernDarkTheme.BORDER_COLOR};
-                border-radius: 6px;
-                padding: 8px 12px;
-                color: {ModernDarkTheme.TEXT_PRIMARY};
-                font-size: 13px;
-            }}
-            QLineEdit:focus {{
-                border: 2px solid {ModernDarkTheme.PRIMARY_COLOR};
-            }}
-        """)
-        content_layout.addWidget(self.token_input)
-
-        content_layout.addStretch()
-        scroll_area.setWidget(content_widget)
-        main_layout.addWidget(scroll_area)
-
-        button_layout = QHBoxLayout()
-        button_layout.setSpacing(10)
-        button_layout.addStretch()
-
-        self.save_btn = QPushButton("Save and Continue")
-        self.save_btn.setMinimumHeight(40)
-        self.save_btn.setMinimumWidth(150)
-        self.save_btn.clicked.connect(self.save_and_test)
-        self.save_btn.setStyleSheet(f"""
-            QPushButton {{
-                background-color: {ModernDarkTheme.PRIMARY_COLOR};
-                color: white;
-                font-weight: bold;
-                border: none;
-                border-radius: 6px;
-                padding: 10px 20px;
-            }}
-            QPushButton:hover {{
-                background-color: #1a75ff;
-            }}
-            QPushButton:disabled {{
-                background-color: #5a6268;
-                color: #adb5bd;
-            }}
-        """)
-
-        cancel_btn = QPushButton("Cancel")
-        cancel_btn.setMinimumHeight(40)
-        cancel_btn.setMinimumWidth(100)
-        cancel_btn.clicked.connect(self.reject)
-        cancel_btn.setStyleSheet("""
-            QPushButton {
-                background-color: #2a2a2a;
-                color: white;
-                border: 1px solid #3a3a3a;
-                border-radius: 6px;
-                padding: 10px 20px;
-            }
-            QPushButton:hover {
-                background-color: #333;
-            }
-        """)
-
-        button_layout.addWidget(self.save_btn)
-        button_layout.addWidget(cancel_btn)
-
-        main_layout.addLayout(button_layout)
+        self.token_input.setMinimumHeight(32)
+        self.reveal_btn = make_button("Show", "ghost", min_height=32, min_width=70)
+        self.reveal_btn.setCheckable(True)
+        self.reveal_btn.toggled.connect(self.toggle_token_visibility)
+        token_row.addWidget(self.token_input, 1)
+        token_row.addWidget(self.reveal_btn)
+        card_layout.addLayout(token_row)
 
         self.status_label = QLabel("")
-        self.status_label.setAlignment(Qt.AlignCenter)
+        self.status_label.setObjectName("hintLabel")
         self.status_label.setWordWrap(True)
-        self.status_label.setStyleSheet("font-size: 12px; margin-top: 10px;")
-        main_layout.addWidget(self.status_label)
+        card_layout.addWidget(self.status_label)
+
+        hint = QLabel(SETUP_HINT)
+        hint.setObjectName("hintLabel")
+        hint.setWordWrap(True)
+        card_layout.addWidget(hint)
+
+        layout.addWidget(card, 1)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch()
+        self.cancel_btn = make_button("Cancel", "ghost", min_width=110)
+        self.cancel_btn.clicked.connect(self.reject)
+        self.save_btn = make_button("Save and Continue", "primary", min_width=160)
+        self.save_btn.clicked.connect(self.save_and_test)
+        buttons.addWidget(self.cancel_btn)
+        buttons.addWidget(self.save_btn)
+        layout.addLayout(buttons)
+
+    def _load_config(self):
+        try:
+            config = self.config_manager.load()
+        except Exception:
+            config = {}
+        if not config:
+            return
+        self.server_input.setText(config.get("server_url", "") or "")
+        self.token_input.setText(config.get("token", "") or "")
+
+    def toggle_token_visibility(self, visible: bool):
+        self.token_input.setEchoMode(QLineEdit.Normal if visible else QLineEdit.Password)
+        self.reveal_btn.setText("Hide" if visible else "Show")
+
+    def show_status(self, message: str, color: str):
+        self.status_label.setText(message)
+        self.status_label.setStyleSheet(f"QLabel {{ color: {color}; font-size: 11px; }}")
 
     def save_and_test(self):
-        server_url = self.server_input.text().strip()
+        server_url = self.server_input.text().strip().rstrip('/')
         token = self.token_input.text().strip()
 
         if not server_url:
-            self.show_status("Please enter server URL", ModernDarkTheme.ERROR_COLOR)
+            self.show_status("Enter the server URL.", ModernDarkTheme.ERROR_COLOR)
             return
-
         if not token:
-            self.show_status("Please enter access token", ModernDarkTheme.ERROR_COLOR)
+            self.show_status("Enter the personal access token.", ModernDarkTheme.ERROR_COLOR)
             return
 
         self.save_btn.setEnabled(False)
         self.save_btn.setText("Checking...")
-        self.show_status("Testing connection...", ModernDarkTheme.INFO_COLOR)
+        self.show_status("Testing the connection...", ModernDarkTheme.INFO_COLOR)
 
-        self.test_worker = ConnectionTestWorker(server_url, token)
+        self.test_worker = ConnectionTestWorker(server_url, token, self)
         self.test_worker.finished_signal.connect(self.on_test_finished)
         self.test_worker.start()
 
-    def on_test_finished(self, success: bool, message: str, auth, user_info):
+    def on_test_finished(self, success: bool, message: str, auth):
         self.save_btn.setEnabled(True)
         self.save_btn.setText("Save and Continue")
 
-        if success:
-            config = {
-                "token": auth.token,
-                "server_url": auth.server_url,
-                "username": auth.username
-            }
-            self.config_manager.save(config)
+        if not success:
+            self.show_status(message, ModernDarkTheme.ERROR_COLOR)
+            return
 
-            reply = QMessageBox.question(
-                self,
-                "Save this configuration?",
-                f"Save this configuration?\n\n"
-                f"Connected as: @{auth.username}\n\n"
-                f"Restart application to load your repositories?",
-                QMessageBox.Yes | QMessageBox.No
-            )
-
-            if reply == QMessageBox.Yes:
-                self.restart_application()
-            else:
-                self.reject()
-        else:
-            self.show_status(f"Error: {message}", ModernDarkTheme.ERROR_COLOR)
-
-    def show_status(self, message: str, color: str):
-        self.status_label.setText(message)
-        self.status_label.setStyleSheet(f"font-size: 12px; margin-top: 10px; color: {color};")
-
-    def restart_application(self):
-        python = sys.executable
-        os.execl(python, python, *sys.argv)
+        self.config_manager.save({
+            "token": auth.token,
+            "server_url": auth.server_url,
+            "username": auth.username
+        })
+        self.show_status(f"{message}. Configuration saved.", ModernDarkTheme.SUCCESS_COLOR)
+        self.accept()
 
     def closeEvent(self, event):
-        if self.test_worker and self.test_worker.isRunning():
-            self.test_worker.terminate()
-            self.test_worker.wait()
+        if self.test_worker is not None and self.test_worker.isRunning():
+            self.test_worker.wait(3000)
         event.accept()

@@ -1,14 +1,16 @@
 # Copyright (©) 2026, Alexander Suvorov. All rights reserved.
 from PyQt5.QtWidgets import (
-    QTableView, QAbstractItemView, QHeaderView,
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
-    QComboBox, QMenu, QAction
+    QAbstractItemView, QComboBox, QHBoxLayout, QHeaderView, QLabel,
+    QLineEdit, QMenu, QAction, QTableView, QVBoxLayout, QWidget
 )
 from PyQt5.QtCore import Qt, pyqtSignal, QTimer, QAbstractTableModel, QModelIndex
-from PyQt5.QtGui import QColor, QBrush
+from PyQt5.QtGui import QBrush, QColor
 
-from ui.icons import icon, Icons
 from ui.theme import ModernDarkTheme
+from ui.widgets.buttons import make_button
+
+FILTERS = ["All", "Public", "Private", "Forks", "Local", "Remote"]
+SEARCH_DELAY_MS = 150
 
 
 class RepoTableModel(QAbstractTableModel):
@@ -19,7 +21,8 @@ class RepoTableModel(QAbstractTableModel):
         self._repos = []
         self._color_private = QColor(ModernDarkTheme.WARNING_COLOR)
         self._color_public = QColor(ModernDarkTheme.SUCCESS_COLOR)
-        self._color_info = QColor(ModernDarkTheme.INFO_COLOR)
+        self._color_remote = QColor(ModernDarkTheme.TEXT_MUTED)
+        self._color_local = QColor(ModernDarkTheme.SUCCESS_COLOR)
 
     def set_repositories(self, repos):
         self.beginResetModel()
@@ -34,7 +37,7 @@ class RepoTableModel(QAbstractTableModel):
     def columnCount(self, parent=QModelIndex()):
         if parent.isValid():
             return 0
-        return 5
+        return len(self.HEADERS)
 
     def headerData(self, section, orientation, role=Qt.DisplayRole):
         if role != Qt.DisplayRole:
@@ -47,37 +50,40 @@ class RepoTableModel(QAbstractTableModel):
         if not index.isValid():
             return None
         repo = self._repos[index.row()]
-        col = index.column()
+        column = index.column()
 
         if role == Qt.DisplayRole:
-            if col == 0:
+            if column == 0:
                 return str(index.row() + 1)
-            elif col == 1:
+            if column == 1:
                 return repo.get('name', 'Unknown')
-            elif col == 2:
+            if column == 2:
                 return "Private" if repo.get('private', False) else "Public"
-            elif col == 3:
+            if column == 3:
                 size_mb = repo.get('size', 0) / 1024
                 return f"{size_mb:.2f} MB"
-            elif col == 4:
+            if column == 4:
                 return "Local" if repo.get('local_exists', False) else "Remote"
 
-        elif role == Qt.DecorationRole:
-            if col == 2:
-                return icon(Icons.PRIVATE if repo.get('private', False) else Icons.PUBLIC)
-            if col == 4:
-                return icon(Icons.LOCAL if repo.get('local_exists', False) else Icons.REMOTE)
-
         elif role == Qt.TextAlignmentRole:
-            if col in (0, 3):
+            if column in (0, 3):
                 return Qt.AlignCenter | Qt.AlignVCenter
             return Qt.AlignLeft | Qt.AlignVCenter
 
         elif role == Qt.ForegroundRole:
-            if col == 2:
-                return QBrush(self._color_private if repo.get('private', False) else self._color_public)
-            if col == 4 and not repo.get('local_exists', False):
-                return QBrush(self._color_info)
+            if column == 2:
+                return QBrush(self._color_private if repo.get('private', False)
+                              else self._color_public)
+            if column == 4:
+                return QBrush(self._color_local if repo.get('local_exists', False)
+                              else self._color_remote)
+
+        elif role == Qt.ToolTipRole:
+            if column == 1:
+                return repo.get('full_name') or repo.get('name', '')
+            if column == 4:
+                return "Cloned locally" if repo.get('local_exists', False) \
+                    else "Not cloned yet"
 
         return None
 
@@ -88,9 +94,8 @@ class RepoTableModel(QAbstractTableModel):
 
     def update_row(self, row):
         if 0 <= row < len(self._repos):
-            left = self.index(row, 0)
-            right = self.index(row, 4)
-            self.dataChanged.emit(left, right)
+            self.dataChanged.emit(self.index(row, 0),
+                                  self.index(row, len(self.HEADERS) - 1))
 
 
 class RepoTable(QWidget):
@@ -101,51 +106,55 @@ class RepoTable(QWidget):
     open_folder_selected = pyqtSignal(str)
     open_browser_selected = pyqtSignal(str)
     open_repos_root = pyqtSignal()
+    refresh_requested = pyqtSignal()
+    selection_changed = pyqtSignal(object)
+    stats_changed = pyqtSignal(int, int, int)
 
     def __init__(self, parent=None):
         super().__init__(parent)
         self.repositories = []
         self.filtered_repositories = []
         self._updating = False
-        self.setup_ui()
+        self._build()
 
-    def setup_ui(self):
+    def _build(self):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        layout.setSpacing(5)
+        layout.setSpacing(8)
 
-        control_widget = QWidget()
-        control_layout = QHBoxLayout(control_widget)
-        control_layout.setContentsMargins(5, 5, 5, 5)
-        control_layout.setSpacing(10)
-
-        search_label = QLabel("Search:")
-        search_label.setStyleSheet(f"color: {ModernDarkTheme.TEXT_SECONDARY}; font-size: 11px;")
+        controls = QWidget()
+        controls_layout = QHBoxLayout(controls)
+        controls_layout.setContentsMargins(0, 0, 0, 0)
+        controls_layout.setSpacing(8)
 
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Search by name...")
-        self.search_input.setMinimumWidth(200)
-
+        self.search_input.setPlaceholderText("Search repositories by name...")
+        self.search_input.setClearButtonEnabled(True)
+        self.search_input.setMinimumWidth(240)
         self._search_timer = QTimer(self)
         self._search_timer.setSingleShot(True)
-        self._search_timer.setInterval(150)
+        self._search_timer.setInterval(SEARCH_DELAY_MS)
         self._search_timer.timeout.connect(self.apply_filters)
         self.search_input.textChanged.connect(lambda _: self._search_timer.start())
 
-        filter_label = QLabel("Filter:")
-        filter_label.setStyleSheet(f"color: {ModernDarkTheme.TEXT_SECONDARY}; font-size: 11px;")
-
         self.filter_combo = QComboBox()
-        self.filter_combo.addItems(["All", "Public", "Private", "Forks", "Local", "Remote"])
+        self.filter_combo.addItems(FILTERS)
+        self.filter_combo.setMinimumWidth(120)
         self.filter_combo.currentTextChanged.connect(self.apply_filters)
 
-        control_layout.addWidget(search_label)
-        control_layout.addWidget(self.search_input)
-        control_layout.addWidget(filter_label)
-        control_layout.addWidget(self.filter_combo)
-        control_layout.addStretch()
+        self.count_label = QLabel("")
+        self.count_label.setObjectName("hintLabel")
 
-        layout.addWidget(control_widget)
+        self.refresh_btn = make_button("Refresh", "ghost", min_height=30,
+                                       tooltip="Reload the repository list (F5)")
+        self.refresh_btn.clicked.connect(self.refresh_requested.emit)
+
+        controls_layout.addWidget(self.search_input, 1)
+        controls_layout.addWidget(self.filter_combo)
+        controls_layout.addWidget(self.count_label)
+        controls_layout.addWidget(self.refresh_btn)
+
+        layout.addWidget(controls)
 
         self.model = RepoTableModel(self)
 
@@ -154,101 +163,39 @@ class RepoTable(QWidget):
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
-        self.table.verticalHeader().setVisible(False)
-        self.table.setShowGrid(True)
         self.table.setAlternatingRowColors(True)
-        self.table.setStyleSheet(f"""
-            QTableView {{
-                background-color: {ModernDarkTheme.CARD_BG};
-                alternate-background-color: {ModernDarkTheme.ROW_ODD};
-                gridline-color: {ModernDarkTheme.BORDER_COLOR};
-                color: {ModernDarkTheme.TEXT_PRIMARY};
-                selection-background-color: {ModernDarkTheme.ROW_SELECTED};
-                selection-color: {ModernDarkTheme.TEXT_PRIMARY};
-            }}
-            QTableView::item {{
-                padding: 4px 6px;
-            }}
-            QHeaderView::section {{
-                background-color: {ModernDarkTheme.CARD_BG};
-                color: {ModernDarkTheme.TEXT_PRIMARY};
-                border: none;
-                border-bottom: 1px solid {ModernDarkTheme.BORDER_COLOR};
-                padding: 6px;
-            }}
-        """)
-        self.table.doubleClicked.connect(self.on_double_click)
+        self.table.setShowGrid(False)
+        self.table.setWordWrap(False)
+        self.table.verticalHeader().setVisible(False)
+        self.table.verticalHeader().setDefaultSectionSize(28)
         self.table.setContextMenuPolicy(Qt.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.show_context_menu)
+        self.table.doubleClicked.connect(self._on_double_click)
+        self.table.setSortingEnabled(False)
 
         header = self.table.horizontalHeader()
+        header.setHighlightSections(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(1, QHeaderView.Stretch)
         header.setSectionResizeMode(2, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeToContents)
         header.setSectionResizeMode(4, QHeaderView.ResizeToContents)
 
-        layout.addWidget(self.table)
+        self.table.selectionModel().selectionChanged.connect(self._on_selection_changed)
 
-        status_widget = QWidget()
-        status_layout = QHBoxLayout(status_widget)
-        status_layout.setContentsMargins(10, 5, 10, 5)
-        status_layout.setSpacing(6)
+        layout.addWidget(self.table, 1)
 
-        stats_style = f"color: {ModernDarkTheme.TEXT_SECONDARY}; font-size: 11px;"
+    def _on_double_click(self, index):
+        repo = self.model.get_repo(index.row())
+        if repo is not None:
+            self.repo_double_clicked.emit(repo)
 
-        total_icon = QLabel()
-        total_icon.setPixmap(icon(Icons.REPOS).pixmap(12, 12))
-        total_icon.setFixedSize(12, 12)
-        status_layout.addWidget(total_icon)
-
-        self.total_label = QLabel("Total: 0")
-        self.total_label.setStyleSheet(stats_style)
-        status_layout.addWidget(self.total_label)
-
-        sep1 = QLabel("|")
-        sep1.setStyleSheet(stats_style)
-        status_layout.addWidget(sep1)
-
-        private_icon = QLabel()
-        private_icon.setPixmap(icon(Icons.PRIVATE).pixmap(12, 12))
-        private_icon.setFixedSize(12, 12)
-        status_layout.addWidget(private_icon)
-
-        self.private_label = QLabel("Private: 0")
-        self.private_label.setStyleSheet(stats_style)
-        status_layout.addWidget(self.private_label)
-
-        sep2 = QLabel("|")
-        sep2.setStyleSheet(stats_style)
-        status_layout.addWidget(sep2)
-
-        local_icon = QLabel()
-        local_icon.setPixmap(icon(Icons.LOCAL).pixmap(12, 12))
-        local_icon.setFixedSize(12, 12)
-        status_layout.addWidget(local_icon)
-
-        self.local_link = QLabel("Local: 0")
-        self.local_link.setStyleSheet(f"""
-            QLabel {{
-                color: {ModernDarkTheme.PRIMARY_COLOR};
-                font-size: 11px;
-                font-weight: bold;
-            }}
-            QLabel:hover {{
-                color: #1a75ff;
-            }}
-        """)
-        self.local_link.setCursor(Qt.PointingHandCursor)
-        self.local_link.mousePressEvent = self.on_local_link_click
-        status_layout.addWidget(self.local_link)
-
-        status_layout.addStretch()
-
-        layout.addWidget(status_widget)
-
-    def on_local_link_click(self, event):
-        self.open_repos_root.emit()
+    def _on_selection_changed(self, selected, deselected):
+        repositories = self.get_selected_repositories()
+        if len(repositories) == 1:
+            self.selection_changed.emit(repositories[0])
+        else:
+            self.selection_changed.emit(None)
 
     def set_repositories(self, repositories: list):
         self.repositories = repositories
@@ -263,51 +210,75 @@ class RepoTable(QWidget):
             filter_type = self.filter_combo.currentText()
 
             filtered = []
-            private_count = 0
-            local_count = 0
-
             for repo in self.repositories:
                 if search_text and search_text not in repo.get('name', '').lower():
                     continue
                 if filter_type == "Public" and repo.get('private', False):
                     continue
-                elif filter_type == "Private" and not repo.get('private', False):
+                if filter_type == "Private" and not repo.get('private', False):
                     continue
-                elif filter_type == "Forks" and not repo.get('fork', False):
+                if filter_type == "Forks" and not repo.get('fork', False):
                     continue
-                elif filter_type == "Local" and not repo.get('local_exists', False):
+                if filter_type == "Local" and not repo.get('local_exists', False):
                     continue
-                elif filter_type == "Remote" and repo.get('local_exists', False):
+                if filter_type == "Remote" and repo.get('local_exists', False):
                     continue
-
                 filtered.append(repo)
-                if repo.get('private', False):
-                    private_count += 1
-                if repo.get('local_exists', False):
-                    local_count += 1
+
+            private_count = sum(
+                1 for repo in self.repositories if repo.get('private', False)
+            )
+            local_count = sum(
+                1 for repo in self.repositories if repo.get('local_exists', False)
+            )
 
             self.filtered_repositories = filtered
             self.model.set_repositories(filtered)
-
-            self.total_label.setText(f"Total: {len(filtered)}")
-            self.private_label.setText(f"Private: {private_count}")
-            self.local_link.setText(f"Local: {local_count}")
+            self.count_label.setText(f"{len(filtered)} of {len(self.repositories)}")
+            self.stats_changed.emit(len(self.repositories), private_count, local_count)
+            self.selection_changed.emit(None)
         finally:
             self._updating = False
 
-    def on_double_click(self, index):
-        repo = self.model.get_repo(index.row())
-        if repo is not None:
-            self.repo_double_clicked.emit(repo)
-
     def get_selected_repositories(self) -> list:
-        rows = sorted({idx.row() for idx in self.table.selectionModel().selectedRows()})
+        selection_model = self.table.selectionModel()
+        if selection_model is None:
+            return []
+        rows = sorted({index.row() for index in selection_model.selectedRows()})
         result = []
         for row in rows:
             repo = self.model.get_repo(row)
             if repo is not None:
                 result.append(repo)
         return result
+
+    def update_repo_status(self, repo_name: str, local_exists: bool):
+        changed = False
+        for repo in self.repositories:
+            if repo.get('name') == repo_name:
+                repo['local_exists'] = local_exists
+                changed = True
+        if changed:
+            self.refresh_row(repo_name)
+
+    def refresh_row(self, repo_name: str):
+        for row, repo in enumerate(self.filtered_repositories):
+            if repo.get('name') == repo_name:
+                self.model.update_row(row)
+                return
+
+    def clear_selection(self):
+        self.table.clearSelection()
+    def select_all_rows(self):
+        self.table.selectAll()
+
+    def focus_search(self):
+        self.search_input.setFocus()
+        self.search_input.selectAll()
+
+    def set_busy(self, busy: bool):
+        self.refresh_btn.setEnabled(not busy)
+        self.filter_combo.setEnabled(not busy)
 
     def show_context_menu(self, position):
         selected = self.get_selected_repositories()
@@ -316,21 +287,24 @@ class RepoTable(QWidget):
 
         menu = QMenu(self.table)
 
-        sync_action = QAction(icon(Icons.SYNC), f"Sync ({len(selected)})", self)
-        sync_action.setToolTip("Clone if missing, update if exists")
-        sync_action.triggered.connect(lambda checked, repos=selected: self.sync_selected.emit(repos))
+        sync_action = QAction(f"Sync ({len(selected)})", self)
+        sync_action.setToolTip("Clone if missing, update if present")
+        sync_action.triggered.connect(
+            lambda checked=False, repos=selected: self.sync_selected.emit(repos))
         menu.addAction(sync_action)
 
-        reclone_action = QAction(icon(Icons.RECLONE), f"Re-clone ({len(selected)})", self)
-        reclone_action.setToolTip("Delete local copy and clone again")
-        reclone_action.triggered.connect(lambda checked, repos=selected: self.reclone_selected.emit(repos))
+        reclone_action = QAction(f"Re-clone ({len(selected)})", self)
+        reclone_action.setToolTip("Delete the local copy and clone it again")
+        reclone_action.triggered.connect(
+            lambda checked=False, repos=selected: self.reclone_selected.emit(repos))
         menu.addAction(reclone_action)
 
-        local_repos = [r for r in selected if r.get('local_exists', False)]
+        local_repos = [repo for repo in selected if repo.get('local_exists', False)]
         if local_repos:
-            delete_action = QAction(icon(Icons.DELETE), f"Delete Local ({len(local_repos)})", self)
-            delete_action.setToolTip("Remove local repository folder")
-            delete_action.triggered.connect(lambda checked, repos=local_repos: self.delete_selected.emit(repos))
+            delete_action = QAction(f"Delete Local ({len(local_repos)})", self)
+            delete_action.setToolTip("Remove the local repository folders")
+            delete_action.triggered.connect(
+                lambda checked=False, repos=local_repos: self.delete_selected.emit(repos))
             menu.addAction(delete_action)
 
         menu.addSeparator()
@@ -338,37 +312,30 @@ class RepoTable(QWidget):
         if len(selected) == 1:
             repo = selected[0]
             repo_name = repo.get('name', 'Unknown')
-            local_exists = bool(repo.get('local_exists', False))
-            repo_url = repo.get('html_url', repo.get('clone_url', ''))
+            repo_url = repo.get('html_url') or repo.get('clone_url') or ''
 
-            if local_exists:
-                open_folder_action = QAction(icon(Icons.FOLDER_OPEN), "Open Local Folder", self)
-                open_folder_action.setToolTip("Open repository folder in file manager")
+            if repo.get('local_exists', False):
+                open_folder_action = QAction("Open Local Folder", self)
+                open_folder_action.setToolTip("Open the repository folder in the file manager")
                 open_folder_action.triggered.connect(
-                    lambda checked, name=repo_name: self.open_folder_selected.emit(name))
+                    lambda checked=False, name=repo_name: self.open_folder_selected.emit(name))
                 menu.addAction(open_folder_action)
 
             if repo_url:
-                open_browser_action = QAction(icon(Icons.EXTERNAL), "Open in Browser", self)
-                open_browser_action.setToolTip("Open repository on Forgejo web interface")
+                open_browser_action = QAction("Open in Browser", self)
+                open_browser_action.setToolTip("Open the repository on the Forgejo web interface")
                 open_browser_action.triggered.connect(
-                    lambda checked, url=repo_url: self.open_browser_selected.emit(url))
+                    lambda checked=False, url=repo_url: self.open_browser_selected.emit(url))
                 menu.addAction(open_browser_action)
+
+            details_action = QAction("Show Details", self)
+            details_action.setToolTip("Open the repository details window")
+            details_action.triggered.connect(
+                lambda checked=False, item=repo: self.repo_double_clicked.emit(item))
+            menu.addAction(details_action)
         else:
-            stats_action = QAction(icon(Icons.LIST), f" {len(selected)} repositories selected", self)
+            stats_action = QAction(f"{len(selected)} repositories selected", self)
             stats_action.setEnabled(False)
             menu.addAction(stats_action)
 
         menu.exec_(self.table.viewport().mapToGlobal(position))
-
-    def update_stats(self, total: int, private_count: int, local_count: int):
-        self.total_label.setText(f"Total: {total}")
-        self.private_label.setText(f"Private: {private_count}")
-        self.local_link.setText(f"Local: {local_count}")
-
-    def update_repo_status(self, repo_name: str, local_exists: bool):
-        for row, repo in enumerate(self.filtered_repositories):
-            if repo.get('name') == repo_name:
-                repo['local_exists'] = local_exists
-                self.model.update_row(row)
-                break
